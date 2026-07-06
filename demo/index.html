@@ -1,0 +1,1298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>chartforge oscilloscope | @zakkster/lite-chartforge</title>
+    <style>
+        /* ==========================================================================
+         * PHOSPHOR-GREEN OSCILLOSCOPE TOKENS
+         * Colors declared as hex first, oklch() second so browsers with color
+         * management pick up the wider gamut. Non-color-managed browsers see the
+         * hex fallback. Zero-alloc-friendly: CSS custom properties resolve at
+         * parse time.
+         * ========================================================================== */
+        :root {
+            --bg-primary: #050707;
+            --bg-primary: oklch(12% 0.005 160);
+            --bg-panel: #0a1210;
+            --bg-panel: oklch(17% 0.010 160);
+            --bg-crt: #071410;
+            --bg-crt: oklch(15% 0.020 160);
+            --grid-line: #0f2620;
+            --grid-line: oklch(22% 0.030 160);
+            --phosphor: #00ff9d;
+            --phosphor: oklch(85% 0.220 155);
+            --phosphor-dim: #00b070;
+            --phosphor-dim: oklch(63% 0.170 155);
+            --phosphor-hi: #7dffbf;
+            --phosphor-hi: oklch(93% 0.170 155);
+            --amber: #ffb800;
+            --amber: oklch(80% 0.160 80);
+            --red-alert: #ff3860;
+            --red-alert: oklch(65% 0.230 15);
+            --text: #b8ddc9;
+            --text: oklch(85% 0.030 155);
+            --text-dim: #6a8a7a;
+            --text-dim: oklch(58% 0.020 155);
+            --border: #1a3d33;
+            --border: oklch(28% 0.035 160);
+
+            --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', ui-monospace, monospace;
+            --shadow-crt: 0 0 20px oklch(85% 0.220 155 / 0.15), inset 0 0 40px oklch(15% 0.020 160 / 0.6);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            background: var(--bg-primary);
+            color: var(--text);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.5;
+            min-height: 100vh;
+        }
+
+        body {
+            /* CRT scanline pattern via repeating-linear-gradient */
+            background-image: repeating-linear-gradient(
+                    to bottom,
+                    transparent 0,
+                    transparent 3px,
+                    oklch(85% 0.220 155 / 0.02) 3px,
+                    oklch(85% 0.220 155 / 0.02) 4px
+            ),
+            repeating-linear-gradient(
+                    to right,
+                    var(--grid-line) 0,
+                    var(--grid-line) 1px,
+                    transparent 1px,
+                    transparent 40px
+            ),
+            repeating-linear-gradient(
+                    to bottom,
+                    var(--grid-line) 0,
+                    var(--grid-line) 1px,
+                    transparent 1px,
+                    transparent 40px
+            );
+            padding: 1.5rem;
+        }
+
+        header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        header h1 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--phosphor);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        header h1::before {
+            content: '● ';
+            color: var(--phosphor);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        header .meta {
+            color: var(--text-dim);
+            font-size: 0.7rem;
+            letter-spacing: 0.05em;
+        }
+
+        #tabs {
+            display: flex;
+            gap: 0;
+            margin-bottom: 1rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        #tabs button {
+            background: transparent;
+            color: var(--text-dim);
+            border: none;
+            border-bottom: 2px solid transparent;
+            padding: 0.6rem 1.2rem;
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: color 120ms, border-color 120ms;
+        }
+
+        @media (hover: hover) {
+            #tabs button:hover {
+                color: var(--phosphor-dim);
+            }
+        }
+
+        #tabs button.active {
+            color: var(--phosphor);
+            border-bottom-color: var(--phosphor);
+        }
+
+        .scene {
+            display: none;
+            gap: 1rem;
+        }
+
+        .scene.active {
+            display: grid;
+        }
+
+        .panel {
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            padding: 0.9rem 1rem;
+            border-radius: 2px;
+        }
+
+        .panel h2 {
+            font-size: 0.7rem;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            color: var(--phosphor-dim);
+            margin-bottom: 0.75rem;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px dashed var(--border);
+        }
+
+        /* ==========================================================================
+         * CONTROLS
+         * ========================================================================== */
+        .control {
+            display: grid;
+            grid-template-columns: 8rem 1fr 4rem;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.5rem;
+            font-size: 0.75rem;
+        }
+
+        .control label {
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-size: 0.7rem;
+        }
+
+        .control input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            height: 1.25rem;
+        }
+
+        .control input[type=range]::-webkit-slider-runnable-track {
+            background: var(--bg-crt);
+            height: 3px;
+            border: 1px solid var(--border);
+        }
+
+        .control input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            background: var(--phosphor);
+            margin-top: -6px;
+            border-radius: 50%;
+            box-shadow: 0 0 6px var(--phosphor);
+        }
+
+        .control input[type=range]::-moz-range-track {
+            background: var(--bg-crt);
+            height: 3px;
+            border: 1px solid var(--border);
+        }
+
+        .control input[type=range]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            background: var(--phosphor);
+            border: 0;
+            border-radius: 50%;
+            box-shadow: 0 0 6px var(--phosphor);
+        }
+
+        .control .val {
+            color: var(--phosphor);
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            font-size: 0.75rem;
+        }
+
+        .control select {
+            background: var(--bg-crt);
+            color: var(--phosphor);
+            border: 1px solid var(--border);
+            font-family: var(--font-mono);
+            padding: 0.2rem 0.4rem;
+            font-size: 0.75rem;
+        }
+
+        .control input[type=checkbox] {
+            accent-color: var(--phosphor);
+            width: 1rem;
+            height: 1rem;
+        }
+
+        /* ==========================================================================
+         * CRT DISPLAYS
+         * ========================================================================== */
+        .crt {
+            background: var(--bg-crt);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            padding: 0.5rem;
+            box-shadow: var(--shadow-crt);
+            position: relative;
+        }
+
+        .crt canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            image-rendering: crisp-edges;
+        }
+
+        .crt-label {
+            position: absolute;
+            top: 0.5rem;
+            left: 0.75rem;
+            font-size: 0.6rem;
+            color: var(--phosphor-dim);
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* ==========================================================================
+         * READOUTS
+         * ========================================================================== */
+        .readout {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 0.5rem 1rem;
+            font-size: 0.75rem;
+        }
+
+        .readout dt {
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-size: 0.7rem;
+        }
+
+        .readout dd {
+            color: var(--phosphor);
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .readout dd.pass {
+            color: var(--phosphor);
+        }
+
+        .readout dd.fail {
+            color: var(--red-alert);
+        }
+
+        .readout dd.warn {
+            color: var(--amber);
+        }
+
+        .bar {
+            background: var(--bg-crt);
+            border: 1px solid var(--border);
+            height: 0.75rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .bar > .fill {
+            background: var(--phosphor);
+            height: 100%;
+            transition: width 200ms ease;
+            box-shadow: 0 0 8px var(--phosphor);
+        }
+
+        .bar > .fill.warn {
+            background: var(--amber);
+            box-shadow: 0 0 8px var(--amber);
+        }
+
+        .bar > .fill.fail {
+            background: var(--red-alert);
+            box-shadow: 0 0 8px var(--red-alert);
+        }
+
+        .bar-row {
+            display: grid;
+            grid-template-columns: 5rem 1fr 3rem;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.4rem;
+            font-size: 0.75rem;
+        }
+
+        .bar-row label {
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-size: 0.7rem;
+        }
+
+        .bar-row .val {
+            text-align: right;
+            color: var(--phosphor);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* ==========================================================================
+         * SCENE LAYOUTS
+         * ========================================================================== */
+        #scene-design {
+            grid-template-columns: 22rem 1fr 16rem;
+        }
+
+        #scene-audit {
+            grid-template-columns: 1fr 20rem;
+        }
+
+        #scene-repair {
+            grid-template-columns: 20rem 1fr;
+        }
+
+        #scene-export {
+            grid-template-columns: 12rem 1fr;
+        }
+
+        pre.code {
+            background: var(--bg-crt);
+            border: 1px solid var(--border);
+            padding: 0.75rem;
+            color: var(--phosphor-hi);
+            font-size: 0.7rem;
+            line-height: 1.5;
+            max-height: 32rem;
+            overflow: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .pill {
+            display: inline-block;
+            padding: 0.15rem 0.5rem;
+            background: var(--bg-crt);
+            border: 1px solid var(--border);
+            color: var(--phosphor);
+            font-size: 0.65rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            border-radius: 2px;
+        }
+
+        .pill.fail {
+            color: var(--red-alert);
+            border-color: var(--red-alert);
+        }
+
+        footer {
+            margin-top: 2rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border);
+            color: var(--text-dim);
+            font-size: 0.7rem;
+            text-align: center;
+            letter-spacing: 0.05em;
+        }
+
+        button.action {
+            background: transparent;
+            color: var(--phosphor);
+            border: 1px solid var(--phosphor-dim);
+            padding: 0.4rem 0.8rem;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: background 120ms;
+        }
+
+        @media (hover: hover) {
+            button.action:hover {
+                background: var(--bg-crt);
+            }
+        }
+    </style>
+</head>
+<body>
+<header>
+    <h1>chartforge oscilloscope</h1>
+    <div class="meta">
+        @zakkster/lite-chartforge v1.0.0 &middot; live at 60fps &middot; zero-GC hot path
+    </div>
+</header>
+
+<nav id="tabs">
+    <button data-scene="design" class="active">Design</button>
+    <button data-scene="audit">Audit</button>
+    <button data-scene="repair">Repair</button>
+    <button data-scene="export">Export</button>
+</nav>
+
+<main id="stage">
+
+    <!-- ======================================================================
+         SCENE 1 :: DESIGN
+         ====================================================================== -->
+    <section id="scene-design" class="scene active">
+        <div class="panel">
+            <h2>ramp inputs</h2>
+            <div class="control">
+                <label>from.L</label>
+                <input type="range" id="d-fL" min="0" max="1" step="0.005" value="0.20">
+                <span class="val" id="d-fL-v">0.20</span>
+            </div>
+            <div class="control">
+                <label>from.C</label>
+                <input type="range" id="d-fC" min="0" max="0.4" step="0.005" value="0.10">
+                <span class="val" id="d-fC-v">0.10</span>
+            </div>
+            <div class="control">
+                <label>from.h</label>
+                <input type="range" id="d-fh" min="0" max="360" step="1" value="280">
+                <span class="val" id="d-fh-v">280</span>
+            </div>
+            <div class="control">
+                <label>to.L</label>
+                <input type="range" id="d-tL" min="0" max="1" step="0.005" value="0.90">
+                <span class="val" id="d-tL-v">0.90</span>
+            </div>
+            <div class="control">
+                <label>to.C</label>
+                <input type="range" id="d-tC" min="0" max="0.4" step="0.005" value="0.18">
+                <span class="val" id="d-tC-v">0.18</span>
+            </div>
+            <div class="control">
+                <label>to.h</label>
+                <input type="range" id="d-th" min="0" max="360" step="1" value="100">
+                <span class="val" id="d-th-v">100</span>
+            </div>
+            <div class="control">
+                <label>hue path</label>
+                <select id="d-hp">
+                    <option value="short">short</option>
+                    <option value="long">long</option>
+                    <option value="straight">straight</option>
+                </select>
+                <span></span>
+            </div>
+            <div class="control">
+                <label>curve</label>
+                <select id="d-cv">
+                    <option value="linear">linear</option>
+                    <option value="easeInOutQuad" selected>easeInOutQuad</option>
+                    <option value="easeInQuad">easeInQuad</option>
+                    <option value="easeOutQuad">easeOutQuad</option>
+                    <option value="easeInOutCubic">easeInOutCubic</option>
+                </select>
+                <span></span>
+            </div>
+            <div class="control">
+                <label>steps</label>
+                <input type="range" id="d-st" min="8" max="256" step="8" value="32">
+                <span class="val" id="d-st-v">32</span>
+            </div>
+        </div>
+
+        <div>
+            <div class="crt" style="margin-bottom: 0.75rem;">
+                <span class="crt-label">Ramp / OKLCh &rarr; sRGB</span>
+                <canvas id="cv-ramp" width="640" height="80"></canvas>
+            </div>
+            <div class="crt">
+                <span class="crt-label">Waveforms / L C h vs t</span>
+                <canvas id="cv-wave" width="640" height="200"></canvas>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>live readout</h2>
+            <dl class="readout">
+                <dt>monotonic</dt>
+                <dd id="r-mono">-</dd>
+                <dt>deltaE cv</dt>
+                <dd id="r-cv">-</dd>
+                <dt>sRGB coverage</dt>
+                <dd id="r-srgb">-</dd>
+                <dt>P3 coverage</dt>
+                <dd id="r-p3">-</dd>
+                <dt>Rec2020 coverage</dt>
+                <dd id="r-r2020">-</dd>
+                <dt>protanopia</dt>
+                <dd id="r-p">-</dd>
+                <dt>deuteranopia</dt>
+                <dd id="r-d">-</dd>
+                <dt>tritanopia</dt>
+                <dd id="r-t">-</dd>
+            </dl>
+        </div>
+    </section>
+
+    <!-- ======================================================================
+         SCENE 2 :: AUDIT
+         ====================================================================== -->
+    <section id="scene-audit" class="scene">
+        <div>
+            <div class="panel" style="margin-bottom: 0.75rem;">
+                <h2>gamut coverage / three targets</h2>
+                <div class="bar-row">
+                    <label>sRGB</label>
+                    <div class="bar">
+                        <div class="fill" id="a-bar-srgb" style="width: 0%"></div>
+                    </div>
+                    <span class="val" id="a-v-srgb">0%</span>
+                </div>
+                <div class="bar-row">
+                    <label>P3</label>
+                    <div class="bar">
+                        <div class="fill" id="a-bar-p3" style="width: 0%"></div>
+                    </div>
+                    <span class="val" id="a-v-p3">0%</span>
+                </div>
+                <div class="bar-row">
+                    <label>Rec2020</label>
+                    <div class="bar">
+                        <div class="fill" id="a-bar-r2020" style="width: 0%"></div>
+                    </div>
+                    <span class="val" id="a-v-r2020">0%</span>
+                </div>
+            </div>
+
+            <div class="panel" style="margin-bottom: 0.75rem;">
+                <h2>CVD retention / Machado 2009 severity 1.0</h2>
+                <dl class="readout">
+                    <dt>protanopia</dt>
+                    <dd id="a-cvd-p">-</dd>
+                    <dt>deuteranopia</dt>
+                    <dd id="a-cvd-d">-</dd>
+                    <dt>tritanopia</dt>
+                    <dd id="a-cvd-t">-</dd>
+                </dl>
+            </div>
+
+            <div class="crt">
+                <span class="crt-label">APCA / adjacent swatch contrast (Lc)</span>
+                <canvas id="cv-apca" width="640" height="140"></canvas>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>violations</h2>
+            <pre class="code" id="a-violations">no violations</pre>
+        </div>
+    </section>
+
+    <!-- ======================================================================
+         SCENE 3 :: REPAIR
+         ====================================================================== -->
+    <section id="scene-repair" class="scene">
+        <div class="panel">
+            <h2>pipeline</h2>
+            <p style="color: var(--text-dim); font-size: 0.7rem; margin-bottom: 0.75rem; line-height: 1.4;">
+                Toggle kernels below to reshape the ramp. The <span class="pill">Repaired</span> canvas
+                on the right and the <span class="pill">Export</span> panel both use this output.
+                Design and Audit scenes always show the raw ramp.
+            </p>
+            <div class="control" style="grid-template-columns: 1.25rem 1fr;">
+                <input type="checkbox" id="r-compress" checked>
+                <label>compressGamut('srgb')</label>
+            </div>
+            <div class="control" style="grid-template-columns: 1.25rem 1fr;">
+                <input type="checkbox" id="r-linearize">
+                <label>linearizeLightness</label>
+            </div>
+            <div class="control" style="grid-template-columns: 1.25rem 1fr;">
+                <input type="checkbox" id="r-equalize" checked>
+                <label>equalizeDeltaE</label>
+            </div>
+
+            <hr style="border-color: var(--border); margin: 1rem 0;">
+
+            <h2>metrics comparison</h2>
+            <dl class="readout">
+                <dt>raw / cv</dt>
+                <dd id="r-raw-cv">-</dd>
+                <dt>raw / sRGB</dt>
+                <dd id="r-raw-srgb">-</dd>
+                <dt>final / cv</dt>
+                <dd id="r-fin-cv">-</dd>
+                <dt>final / sRGB</dt>
+                <dd id="r-fin-srgb">-</dd>
+            </dl>
+        </div>
+
+        <div>
+            <div class="crt" style="margin-bottom: 0.75rem;">
+                <span class="crt-label">Raw</span>
+                <canvas id="cv-raw" width="640" height="80"></canvas>
+            </div>
+            <div class="crt">
+                <span class="crt-label">Repaired</span>
+                <canvas id="cv-fin" width="640" height="80"></canvas>
+            </div>
+        </div>
+    </section>
+
+    <!-- ======================================================================
+         SCENE 4 :: EXPORT
+         ====================================================================== -->
+    <section id="scene-export" class="scene">
+        <div class="panel">
+            <h2>format</h2>
+            <div class="control" style="grid-template-columns: 1fr;">
+                <select id="e-fmt" style="width: 100%;">
+                    <option value="hex">Hex array</option>
+                    <option value="oklch">OKLCh strings</option>
+                    <option value="stops">Color stops [t, hex]</option>
+                    <option value="rgb">RGB tuples [0, 1]</option>
+                    <option value="plotly">Plotly colorscale</option>
+                    <option value="d3">d3 color array</option>
+                    <option value="echarts">ECharts visualMap</option>
+                    <option value="highcharts">Highcharts stops</option>
+                    <option value="matplotlib-py">matplotlib Python</option>
+                    <option value="lite-charts">lite-charts colors</option>
+                </select>
+                <span></span>
+            </div>
+            <div style="margin-top: 1rem;">
+                <button class="action" id="e-copy">copy output</button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>output</h2>
+            <pre class="code" id="e-out">-</pre>
+        </div>
+    </section>
+
+</main>
+
+<footer>
+    4-scene interactive demo &middot; @zakkster/lite-chartforge v1.0.0 &middot;
+    built by <a href="https://github.com/PeshoVurtoleta" style="color: var(--phosphor-dim);">Zahary Shinikchiev</a>
+</footer>
+
+<script type="importmap">
+{
+  "imports": {
+    "@zakkster/lite-signal": "https://esm.sh/@zakkster/lite-signal@1.3",
+    "@zakkster/lite-ease":   "https://esm.sh/@zakkster/lite-ease@1.1"
+  }
+}
+
+</script>
+
+<script type="module">
+    // ============================================================================
+    // chartforge oscilloscope demo
+    // ============================================================================
+    // Zero-alloc hot paths per the ecosystem convention: DOM lookups cached at
+    // module init, canvas rendering uses pre-allocated buffers, textContent
+    // updates throttled to ~10Hz.
+
+    import {signal, computed, effect} from '@zakkster/lite-signal';
+    import * as ease from '@zakkster/lite-ease';
+
+    import {
+        createSequentialRamp,
+        auditRamp
+    } from '../Chartforge.js';
+
+    import {
+        compressGamut,
+        linearizeLightness,
+        equalizeDeltaE
+    } from '../Repair.js';
+
+    import {
+        toHexArray,
+        toColorStops,
+        toRgbTuples,
+        toOklchStrings
+    } from '../Vendor.js';
+
+    import {toPlotlyColorscale} from '../VendorPlotly.js';
+    import {toD3ColorArray} from '../VendorD3.js';
+    import {toEChartsVisualMap} from '../VendorECharts.js';
+    import {toHighchartsStops} from '../VendorHighcharts.js';
+    import {toMatplotlibPython} from '../VendorMatplotlib.js';
+    import {toLiteChartsColors} from '../VendorLiteCharts.js';
+
+    // ----------------------------------------------------------------------------
+    // precomputed constants
+    // ----------------------------------------------------------------------------
+    const TAU = Math.PI * 2;
+
+    const CURVE_MAP = {
+        linear: ease.linear,
+        easeInOutQuad: ease.easeInOutQuad,
+        easeInQuad: ease.easeInQuad,
+        easeOutQuad: ease.easeOutQuad,
+        easeInOutCubic: ease.easeInOutCubic
+    };
+
+    // ----------------------------------------------------------------------------
+    // DOM lookups cached at init ($-prefixed const, flat module code)
+    // ----------------------------------------------------------------------------
+    const $tabs = document.getElementById('tabs');
+    const $scenes = document.querySelectorAll('.scene');
+
+    // Design scene inputs
+    const $dfL = document.getElementById('d-fL');
+    const $dfC = document.getElementById('d-fC');
+    const $dfh = document.getElementById('d-fh');
+    const $dtL = document.getElementById('d-tL');
+    const $dtC = document.getElementById('d-tC');
+    const $dth = document.getElementById('d-th');
+    const $dhp = document.getElementById('d-hp');
+    const $dcv = document.getElementById('d-cv');
+    const $dst = document.getElementById('d-st');
+
+    // Design scene value labels
+    const $dfLv = document.getElementById('d-fL-v');
+    const $dfCv = document.getElementById('d-fC-v');
+    const $dfhv = document.getElementById('d-fh-v');
+    const $dtLv = document.getElementById('d-tL-v');
+    const $dtCv = document.getElementById('d-tC-v');
+    const $dthv = document.getElementById('d-th-v');
+    const $dstv = document.getElementById('d-st-v');
+
+    // Design canvases
+    const $cvRamp = document.getElementById('cv-ramp');
+    const $cvWave = document.getElementById('cv-wave');
+    const ctxRamp = $cvRamp.getContext('2d');
+    const ctxWave = $cvWave.getContext('2d');
+
+    // Design readouts
+    const $rMono = document.getElementById('r-mono');
+    const $rCV = document.getElementById('r-cv');
+    const $rSrgb = document.getElementById('r-srgb');
+    const $rP3 = document.getElementById('r-p3');
+    const $rR2020 = document.getElementById('r-r2020');
+    const $rP = document.getElementById('r-p');
+    const $rD = document.getElementById('r-d');
+    const $rT = document.getElementById('r-t');
+
+    // Audit scene
+    const $aBarSrgb = document.getElementById('a-bar-srgb');
+    const $aBarP3 = document.getElementById('a-bar-p3');
+    const $aBarR2020 = document.getElementById('a-bar-r2020');
+    const $aVSrgb = document.getElementById('a-v-srgb');
+    const $aVP3 = document.getElementById('a-v-p3');
+    const $aVR2020 = document.getElementById('a-v-r2020');
+    const $aCvdP = document.getElementById('a-cvd-p');
+    const $aCvdD = document.getElementById('a-cvd-d');
+    const $aCvdT = document.getElementById('a-cvd-t');
+    const $aViol = document.getElementById('a-violations');
+    const $cvApca = document.getElementById('cv-apca');
+    const ctxApca = $cvApca.getContext('2d');
+
+    // Repair scene
+    const $rCompress = document.getElementById('r-compress');
+    const $rLinearize = document.getElementById('r-linearize');
+    const $rEqualize = document.getElementById('r-equalize');
+    const $rRawCV = document.getElementById('r-raw-cv');
+    const $rRawSrgb = document.getElementById('r-raw-srgb');
+    const $rFinCV = document.getElementById('r-fin-cv');
+    const $rFinSrgb = document.getElementById('r-fin-srgb');
+    const $cvRaw = document.getElementById('cv-raw');
+    const $cvFin = document.getElementById('cv-fin');
+    const ctxRaw = $cvRaw.getContext('2d');
+    const ctxFin = $cvFin.getContext('2d');
+
+    // Export scene
+    const $eFmt = document.getElementById('e-fmt');
+    const $eOut = document.getElementById('e-out');
+    const $eCopy = document.getElementById('e-copy');
+
+    // ----------------------------------------------------------------------------
+    // reactive state
+    // ----------------------------------------------------------------------------
+    // The ramp is created ONCE. All UI mutations flow through its built-in
+    // setters (ramp.setFrom, ramp.setTo, etc.) so its internal signals stay
+    // stable across the lifetime of the page. Wrapping the ramp constructor
+    // in a computed would recreate the whole reactive subgraph on every
+    // slider tick -- ~60 disposed signal graphs per second on drag, which
+    // stresses the flush cycle and can trigger AggregateError on release.
+    const ramp = createSequentialRamp({
+        from: {l: +$dfL.value, c: +$dfC.value, h: +$dfh.value},
+        to: {l: +$dtL.value, c: +$dtC.value, h: +$dth.value},
+        huePath: $dhp.value,
+        curve: CURVE_MAP[$dcv.value],
+        steps: +$dst.value
+    });
+
+    // Repair pipeline toggles + export format -- only signals we actually need.
+    const $doCompress = signal($rCompress.checked);
+    const $doLinearize = signal($rLinearize.checked);
+    const $doEqualize = signal($rEqualize.checked);
+    const $exportFmt = signal($eFmt.value);
+
+    // Repaired slab: reactive derivation from ramp.lut() and pipeline toggles.
+    // Applies the checked kernels in sequence. When no kernels are checked,
+    // returns the raw slab reference (no allocation).
+    const $repairedSlab = computed(() => {
+        let s = ramp.lut();
+        if ($doCompress()) s = compressGamut(s, 'srgb');
+        if ($doLinearize()) s = linearizeLightness(s);
+        if ($doEqualize()) s = equalizeDeltaE(s);
+        return s;
+    });
+
+    // ----------------------------------------------------------------------------
+    // canvas rendering (pre-allocated scratch buffers, zero-alloc hot path)
+    // ----------------------------------------------------------------------------
+
+    // Scratch conversion buffers -- shared across renders. Kept at module scope
+    // so no per-frame allocation.
+    const _oklab = new Float64Array(3);
+    const _rgb = new Float64Array(3);
+
+    // OKLCh -> hex without depending on Vendor.js internals (self-contained
+    // so the canvas draw doesn't cross-import for a hot-path routine).
+    // Reimplementation of _oklchToHex using the exported color-science primitives.
+    import {
+        _oklchToOklab,
+        _oklabToLinearSrgb,
+        _linearToSrgb
+    } from '../Chartforge.js';
+
+    const _HEX = '0123456789abcdef';
+
+    function toHex_(L, C, h) {
+        _oklchToOklab(L, C, h, _oklab);
+        _oklabToLinearSrgb(_oklab[0], _oklab[1], _oklab[2], _rgb);
+        const r = _linearToSrgb(_rgb[0]);
+        const g = _linearToSrgb(_rgb[1]);
+        const b = _linearToSrgb(_rgb[2]);
+        const R = (r * 255 + 0.5) | 0;
+        const G = (g * 255 + 0.5) | 0;
+        const B = (b * 255 + 0.5) | 0;
+        return '#' + _HEX[(R >> 4) & 15] + _HEX[R & 15]
+            + _HEX[(G >> 4) & 15] + _HEX[G & 15]
+            + _HEX[(B >> 4) & 15] + _HEX[B & 15];
+    }
+
+    function drawGradient_(ctx, slab, canvasW, canvasH) {
+        const N = slab.length / 3;
+        ctx.clearRect(0, 0, canvasW, canvasH);
+        if (N === 0) return;
+        const stepW = canvasW / N;
+        for (let i = 0; i < N; i++) {
+            const j = 3 * i;
+            ctx.fillStyle = toHex_(slab[j], slab[j + 1], slab[j + 2]);
+            ctx.fillRect(i * stepW, 0, stepW + 1, canvasH);
+        }
+    }
+
+    function drawWaveforms_(ctx, slab, canvasW, canvasH) {
+        const N = slab.length / 3;
+        ctx.clearRect(0, 0, canvasW, canvasH);
+        if (N < 2) return;
+
+        // Grid
+        ctx.strokeStyle = 'rgba(0, 176, 112, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 0; i <= 8; i++) {
+            const y = (i * canvasH) / 8;
+            ctx.moveTo(0, y);
+            ctx.lineTo(canvasW, y);
+        }
+        for (let i = 0; i <= 8; i++) {
+            const x = (i * canvasW) / 8;
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvasH);
+        }
+        ctx.stroke();
+
+        // Compute Y ranges for each channel across the whole slab.
+        let hMin = Infinity, hMax = -Infinity;
+        for (let i = 0; i < N; i++) {
+            const h = slab[3 * i + 2];
+            if (h < hMin) hMin = h;
+            if (h > hMax) hMax = h;
+        }
+        const hSpan = Math.max(1, hMax - hMin);
+
+        // L channel: green, top third.
+        ctx.strokeStyle = 'oklch(85% 0.220 155)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < N; i++) {
+            const t = i / (N - 1);
+            const L = slab[3 * i];
+            const x = t * canvasW;
+            const y = (1 - L) * (canvasH / 3);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // C channel: amber, middle third.
+        ctx.strokeStyle = 'oklch(80% 0.160 80)';
+        ctx.beginPath();
+        const cOffset = canvasH / 3;
+        for (let i = 0; i < N; i++) {
+            const t = i / (N - 1);
+            const C = slab[3 * i + 1];
+            const x = t * canvasW;
+            const y = cOffset + (1 - C / 0.4) * (canvasH / 3);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // h channel: brighter phosphor, bottom third.
+        ctx.strokeStyle = 'oklch(93% 0.170 155)';
+        ctx.beginPath();
+        const hOffset = 2 * canvasH / 3;
+        for (let i = 0; i < N; i++) {
+            const t = i / (N - 1);
+            const h = slab[3 * i + 2];
+            const norm = (h - hMin) / hSpan;
+            const x = t * canvasW;
+            const y = hOffset + (1 - norm) * (canvasH / 3);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Channel labels
+        ctx.fillStyle = 'oklch(63% 0.170 155)';
+        ctx.font = '10px monospace';
+        ctx.textBaseline = 'top';
+        ctx.fillText('L', 6, 4);
+        ctx.fillText('C', 6, canvasH / 3 + 4);
+        ctx.fillText('h', 6, 2 * canvasH / 3 + 4);
+    }
+
+    function drawAPCA_(ctx, adjacent, canvasW, canvasH) {
+        const N = adjacent.length;
+        ctx.clearRect(0, 0, canvasW, canvasH);
+        if (N === 0) return;
+
+        // Baseline (zero)
+        const midY = canvasH / 2;
+        ctx.strokeStyle = 'oklch(28% 0.035 160)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, midY);
+        ctx.lineTo(canvasW, midY);
+        ctx.stroke();
+
+        // Find max abs contrast for scaling
+        let maxAbs = 0;
+        for (let i = 0; i < N; i++) {
+            const a = Math.abs(adjacent[i]);
+            if (a > maxAbs) maxAbs = a;
+        }
+        if (maxAbs < 1) maxAbs = 108; // APCA Lc range roughly [-108, 106]
+
+        const barW = canvasW / N;
+        for (let i = 0; i < N; i++) {
+            const lc = adjacent[i];
+            const h = Math.abs(lc) / maxAbs * (canvasH / 2 - 4);
+            const x = i * barW + 1;
+            const w = Math.max(1, barW - 2);
+            if (lc >= 0) {
+                ctx.fillStyle = 'oklch(85% 0.220 155)';
+                ctx.fillRect(x, midY - h, w, h);
+            } else {
+                ctx.fillStyle = 'oklch(80% 0.160 80)';
+                ctx.fillRect(x, midY, w, h);
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------------------
+    // throttled DOM writers (~10Hz textContent updates)
+    // ----------------------------------------------------------------------------
+    let _lastTextWrite = 0;
+    const TEXT_WRITE_INTERVAL = 100; // ms
+
+    function writeText_(el, s) {
+        // Skip if unchanged to avoid layout thrash on identical strings.
+        if (el.textContent !== s) el.textContent = s;
+    }
+
+    function shouldWriteText_() {
+        const now = performance.now();
+        if (now - _lastTextWrite < TEXT_WRITE_INTERVAL) return false;
+        _lastTextWrite = now;
+        return true;
+    }
+
+    // ----------------------------------------------------------------------------
+    // effects (reactive wiring)
+    // ----------------------------------------------------------------------------
+
+    // 1. Ramp gradient + waveforms (Design scene visuals)
+    effect(() => {
+        const slab = ramp.lut();
+        drawGradient_(ctxRamp, slab, $cvRamp.width, $cvRamp.height);
+        drawWaveforms_(ctxWave, slab, $cvWave.width, $cvWave.height);
+    });
+
+    // 2. Live readouts (Design scene)
+    effect(() => {
+        const rep = auditRamp(ramp);
+        const throttled = shouldWriteText_();
+        if (!throttled) return;
+
+        writeText_($rMono, rep.monotonic.passed ? 'PASS' : 'FAIL');
+        $rMono.className = rep.monotonic.passed ? 'pass' : 'fail';
+
+        writeText_($rCV, rep.monotonic.deltaE_cv.toFixed(4));
+
+        const srgbPct = (rep.gamut.srgb * 100).toFixed(1) + '%';
+        const p3Pct = (rep.gamut.p3 * 100).toFixed(1) + '%';
+        const r2020Pct = (rep.gamut.rec2020 * 100).toFixed(1) + '%';
+        writeText_($rSrgb, srgbPct);
+        writeText_($rP3, p3Pct);
+        writeText_($rR2020, r2020Pct);
+
+        writeText_($rP, rep.cvd.protanopia ? 'PASS' : 'FAIL');
+        $rP.className = rep.cvd.protanopia ? 'pass' : 'fail';
+        writeText_($rD, rep.cvd.deuteranopia ? 'PASS' : 'FAIL');
+        $rD.className = rep.cvd.deuteranopia ? 'pass' : 'fail';
+        writeText_($rT, rep.cvd.tritanopia ? 'PASS' : 'FAIL');
+        $rT.className = rep.cvd.tritanopia ? 'pass' : 'fail';
+    });
+
+    // 3. Audit scene bars + violations
+    effect(() => {
+        const rep = auditRamp(ramp);
+        const srgbPct = rep.gamut.srgb * 100;
+        const p3Pct = rep.gamut.p3 * 100;
+        const r2020Pct = rep.gamut.rec2020 * 100;
+
+        $aBarSrgb.style.width = srgbPct.toFixed(1) + '%';
+        $aBarSrgb.className = 'fill' + (srgbPct < 90 ? ' fail' : srgbPct < 100 ? ' warn' : '');
+        $aBarP3.style.width = p3Pct.toFixed(1) + '%';
+        $aBarP3.className = 'fill' + (p3Pct < 90 ? ' warn' : '');
+        $aBarR2020.style.width = r2020Pct.toFixed(1) + '%';
+
+        if (!shouldWriteText_()) return;
+        writeText_($aVSrgb, srgbPct.toFixed(1) + '%');
+        writeText_($aVP3, p3Pct.toFixed(1) + '%');
+        writeText_($aVR2020, r2020Pct.toFixed(1) + '%');
+
+        writeText_($aCvdP, rep.cvd.protanopia ? 'PASS' : 'FAIL');
+        $aCvdP.className = rep.cvd.protanopia ? 'pass' : 'fail';
+        writeText_($aCvdD, rep.cvd.deuteranopia ? 'PASS' : 'FAIL');
+        $aCvdD.className = rep.cvd.deuteranopia ? 'pass' : 'fail';
+        writeText_($aCvdT, rep.cvd.tritanopia ? 'PASS' : 'FAIL');
+        $aCvdT.className = rep.cvd.tritanopia ? 'pass' : 'fail';
+
+        // Violation report
+        const vios = [];
+        if (rep.gamut.violations.length) {
+            vios.push('gamut violations: ' + rep.gamut.violations.length);
+            for (const v of rep.gamut.violations.slice(0, 6)) {
+                vios.push('  idx ' + v.index + ' ' + v.channel + ' = ' + v.value.toFixed(3));
+            }
+            if (rep.gamut.violations.length > 6) {
+                vios.push('  ... +' + (rep.gamut.violations.length - 6) + ' more');
+            }
+        }
+        if (rep.cvd.violations.length) {
+            vios.push('');
+            vios.push('cvd violations: ' + rep.cvd.violations.length);
+            for (const v of rep.cvd.violations.slice(0, 4)) {
+                vios.push('  ' + v.type + ' idx ' + v.index + ' retention ' + v.retention.toFixed(3));
+            }
+            if (rep.cvd.violations.length > 4) {
+                vios.push('  ... +' + (rep.cvd.violations.length - 4) + ' more');
+            }
+        }
+        if (rep.monotonic.violations.length) {
+            vios.push('');
+            vios.push('monotonic violations:');
+            for (const v of rep.monotonic.violations.slice(0, 4)) {
+                vios.push('  idx ' + v.index + ' ' + v.detail);
+            }
+        }
+        writeText_($aViol, vios.length ? vios.join('\n') : 'no violations');
+
+        drawAPCA_(ctxApca, rep.apca.adjacent, $cvApca.width, $cvApca.height);
+    });
+
+    // 4. Repair scene: raw vs repaired canvases + metrics
+    effect(() => {
+        const raw = ramp.lut();
+        const rep = $repairedSlab();
+        drawGradient_(ctxRaw, raw, $cvRaw.width, $cvRaw.height);
+        drawGradient_(ctxFin, rep, $cvFin.width, $cvFin.height);
+    });
+
+    effect(() => {
+        const rawAudit = auditRamp(ramp);
+        const finAudit = auditRamp({kind: 'sequential', lut: () => $repairedSlab()});
+        if (!shouldWriteText_()) return;
+        writeText_($rRawCV, rawAudit.monotonic.deltaE_cv.toFixed(4));
+        writeText_($rRawSrgb, (rawAudit.gamut.srgb * 100).toFixed(1) + '%');
+        writeText_($rFinCV, finAudit.monotonic.deltaE_cv.toFixed(4));
+        writeText_($rFinSrgb, (finAudit.gamut.srgb * 100).toFixed(1) + '%');
+    });
+
+    // 5. Export scene: format + output
+    effect(() => {
+        const slab = $repairedSlab();
+        const fmt = $exportFmt();
+        let out;
+        switch (fmt) {
+            case 'hex':
+                out = JSON.stringify(toHexArray(slab), null, 2);
+                break;
+            case 'oklch':
+                out = JSON.stringify(toOklchStrings(slab), null, 2);
+                break;
+            case 'stops':
+                out = JSON.stringify(toColorStops(slab), null, 2);
+                break;
+            case 'rgb':
+                out = JSON.stringify(toRgbTuples(slab).map(t => [+t[0].toFixed(4), +t[1].toFixed(4), +t[2].toFixed(4)]), null, 2);
+                break;
+            case 'plotly':
+                out = JSON.stringify(toPlotlyColorscale(slab), null, 2);
+                break;
+            case 'd3':
+                out = JSON.stringify(toD3ColorArray(slab), null, 2);
+                break;
+            case 'echarts':
+                out = JSON.stringify(toEChartsVisualMap(slab), null, 2);
+                break;
+            case 'highcharts':
+                out = JSON.stringify(toHighchartsStops(slab), null, 2);
+                break;
+            case 'matplotlib-py':
+                out = toMatplotlibPython(slab, 'chartforge_cmap');
+                break;
+            case 'lite-charts':
+                out = JSON.stringify(toLiteChartsColors(slab), null, 2);
+                break;
+            default:
+                out = 'unknown format';
+        }
+        writeText_($eOut, out);
+    });
+
+    // ----------------------------------------------------------------------------
+    // DOM event wiring
+    // ----------------------------------------------------------------------------
+    // Every UI mutation calls ramp.setFrom / ramp.setTo / etc. directly. The
+    // ramp's built-in signals fan out to every effect via the reactive graph.
+    // A fresh {l,c,h} literal is built per event to satisfy the ramp's
+    // Object.is-based change detection.
+
+    function updateFrom_() {
+        ramp.setFrom({l: +$dfL.value, c: +$dfC.value, h: +$dfh.value});
+    }
+
+    function updateTo_() {
+        ramp.setTo({l: +$dtL.value, c: +$dtC.value, h: +$dth.value});
+    }
+
+    $dfL.addEventListener('input', (ev) => {
+        $dfLv.textContent = (+ev.target.value).toFixed(2);
+        updateFrom_();
+    });
+    $dfC.addEventListener('input', (ev) => {
+        $dfCv.textContent = (+ev.target.value).toFixed(2);
+        updateFrom_();
+    });
+    $dfh.addEventListener('input', (ev) => {
+        $dfhv.textContent = (+ev.target.value | 0).toString();
+        updateFrom_();
+    });
+    $dtL.addEventListener('input', (ev) => {
+        $dtLv.textContent = (+ev.target.value).toFixed(2);
+        updateTo_();
+    });
+    $dtC.addEventListener('input', (ev) => {
+        $dtCv.textContent = (+ev.target.value).toFixed(2);
+        updateTo_();
+    });
+    $dth.addEventListener('input', (ev) => {
+        $dthv.textContent = (+ev.target.value | 0).toString();
+        updateTo_();
+    });
+    $dst.addEventListener('input', (ev) => {
+        const v = +ev.target.value | 0;
+        $dstv.textContent = v.toString();
+        ramp.setSteps(v);
+    });
+
+    $dhp.addEventListener('change', (ev) => ramp.setHuePath(ev.target.value));
+    $dcv.addEventListener('change', (ev) => ramp.setCurve(CURVE_MAP[ev.target.value]));
+
+    // Repair checkboxes -> pipeline signals
+    $rCompress.addEventListener('change', (ev) => $doCompress.set(ev.target.checked));
+    $rLinearize.addEventListener('change', (ev) => $doLinearize.set(ev.target.checked));
+    $rEqualize.addEventListener('change', (ev) => $doEqualize.set(ev.target.checked));
+
+    // Export controls
+    $eFmt.addEventListener('change', (ev) => $exportFmt.set(ev.target.value));
+    $eCopy.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText($eOut.textContent);
+            const orig = $eCopy.textContent;
+            $eCopy.textContent = 'copied';
+            setTimeout(() => {
+                $eCopy.textContent = orig;
+            }, 1200);
+        } catch (e) {
+            // Clipboard API can fail on non-HTTPS; do nothing here.
+        }
+    });
+
+    // Tab switching
+    $tabs.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('button[data-scene]');
+        if (!btn) return;
+        const sceneName = btn.dataset.scene;
+        for (const b of $tabs.querySelectorAll('button')) {
+            b.classList.toggle('active', b === btn);
+        }
+        for (const s of $scenes) {
+            s.classList.toggle('active', s.id === 'scene-' + sceneName);
+        }
+    });
+</script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+# @zakkster/lite-chartforge
+
+Zero-GC OKLCH data-viz palette designer. Sequential, diverging, and categorical
+ramps with slab-backed reactive sampling. Peers on `@zakkster/lite-signal`.
+
+## What it is
+
+A palette engine for data visualization. Given endpoints in OKLCH color space,
+it produces continuous ramps (sequential, diverging) and discrete palettes
+(categorical) with zero-GC sampling on hot paths. Hue interpolation supports
+short-arc, long-arc, and through-neutral (V-shape chroma) paths.
+
+The engine outputs plain data (LUT slabs, color arrays, {l,c,h} objects). It
+does NOT depend on any charting library. Bindings to `@zakkster/lite-charts`
+or vendor targets (d3, ECharts, Plotly, Highcharts, matplotlib) are provided
+by future sessions as thin adapters, keeping the engine node-testable with
+zero DOM dependencies.
+
+## What's in this release (v1.0.0-alpha.0)
+
+Session 1 of the Chartforge roadmap: the ramp model itself. Audits, repairs,
+and vendor exports arrive in later sessions.
+
+## Public API
+
+- `createSequentialRamp({ from, to, huePath?, curve?, steps? })`
+- `createDivergingRamp({ left, mid, right, symmetric?, huePath?, curve?, steps? })`
+- `createCategorical({ count, seed?, l?, c?, minDeltaE? })`
+- `sequentialRamp(opts)`, `divergingRamp(opts)`, `catPalette(opts)` (static twins)
+- `auditRamp(ramp, opts?)`, `auditDiverging(ramp, opts?)`, `auditCategorical(pal, opts?)`
+- Constants: `HUE_PATHS`, `RAMP_KINDS`, `DEFAULT_STEPS`, `DEFAULT_SEED`, `SWATCH_COUNT`
+
+## Repair subpath (`@zakkster/lite-chartforge/repair`)
+
+Sequential ramps:
+- `linearizeLightness(rampOrSlab, opts?)` -> Float64Array
+- `equalizeDeltaE(rampOrSlab, opts?)` -> Float64Array
+
+Diverging ramps (per-arm treatment, mid stop as pivot):
+- `linearizeLightnessDiverging(rampOrSlab, opts?)` -> Float64Array
+- `equalizeDeltaEDiverging(rampOrSlab, opts?)` -> Float64Array
+
+Any ramp kind:
+- `compressGamut(rampOrSlab, targetGamut?, opts?)` -> Float64Array
+- `swatchesFromSlab(slab)` -> OklchColor[]
+
+Arc-length kernels (`linearize*` / `equalize*`) reparameterize a ramp: `|dL|`
+gives even L spacing, OKLab Euclidean distance gives perceptually uniform
+spacing. Sequential variants treat the ramp as a single trajectory; diverging
+variants treat each arm independently with the mid stop as the pivot.
+
+`compressGamut` reduces chroma at constant L and h until each stop fits the
+target RGB gamut (`'srgb'` default, or `'p3'`, `'rec2020'`). Fixed 12-iteration
+binary search per stop for constant timing. Works uniformly across sequential
+and diverging kinds -- chroma compression has no adjacency dependency.
+
+For zero-alloc reactive callers, pass `opts.outSlab` and `opts.cumBuffer` on
+arc-length kernels; also pass `opts.scratchLabA` + `opts.scratchLabB` on the
+`equalize*` variants to close the last two hidden allocations. `compressGamut`
+takes `opts.outSlab` + `opts.scratchOklab` + `opts.scratchLinRgb`.
+
+Endpoint preservation is byte-exact on arc-length kernels: `out[Nout-1]`
+strictly equals `in[Nin-1]` on all three OKLCh components regardless of
+`steps` or curve. Diverging variants preserve left endpoint, mid stop, and
+right endpoint identically.
+
+Chaining for in-gamut AND perceptually uniform output: `compressGamut` first
+(chroma reduction is non-uniform), then the appropriate `equalize*` kernel.
+
+`swatchesFromSlab` turns any repair output into consumer-ready `{l, c, h}`
+objects with normalized hues.
+
+## Scale subpath (`@zakkster/lite-chartforge/scale`)
+
+Reactive value-to-color scale primitives, chart-library-agnostic. All three
+return an object with a `scale` computed signal whose current value is the
+`(value) => hex` mapping closure. Callers grab the closure once per reactive
+tick (inside an `effect(...)` or the framework's render function), then
+apply it to many data points without further signal reads.
+
+- `createSequentialScale(ramp, opts?)` — maps value in `[domainMin, domainMax]`
+  to a hex color via the ramp. `opts.domain` (default `[0, 1]`), `opts.clamp`
+  (default `true`).
+- `createDivergingScale(ramp, opts?)` — diverging map with `pivot`.
+  `opts.domain` (default `[-1, 1]`), `opts.pivot` (default `0`), `opts.clamp`.
+  d3.scaleDiverging semantics: values below pivot map to LUT `[0, 0.5]`,
+  above pivot map to `[0.5, 1]`.
+- `createOrdinalScale(palette)` — categorical index-to-color. Indices wrap
+  modulo palette length; negative indices wrap safely.
+
+Endpoint colors are byte-exact preserved: `scale()(domainMin)` returns the
+first ramp stop's exact hex, `scale()(domainMax)` returns the last stop's
+exact hex, regardless of `steps` or curve.
+
+## Vendor subpaths
+
+Base utilities (`@zakkster/lite-chartforge/vendor`):
+- `toHexArray(rampOrSlab)` -> `string[]` — `#rrggbb` hex
+- `toColorStops(rampOrSlab)` -> `Array<[t, hex]>` — t in [0, 1]
+- `toRgbTuples(rampOrSlab)` -> `Array<[r, g, b]>` — components in [0, 1]
+- `toOklchStrings(rampOrSlab)` -> `string[]` — CSS `oklch(L% C h)`
+
+Per-vendor subpaths (each is a thin wrapper over the base utilities with
+vendor-specific naming — tree-shakeable, no peer dep on the vendor library):
+
+- `@zakkster/lite-chartforge/vendor/d3`: `toD3ColorArray`, `toD3Stops`,
+  `toD3OklchArray`
+- `@zakkster/lite-chartforge/vendor/plotly`: `toPlotlyColorscale`,
+  `toPlotlyColorway`
+- `@zakkster/lite-chartforge/vendor/echarts`: `toEChartsColorArray`,
+  `toEChartsVisualMap`, `toEChartsPieces`
+- `@zakkster/lite-chartforge/vendor/highcharts`: `toHighchartsStops`,
+  `toHighchartsColors`
+- `@zakkster/lite-chartforge/vendor/matplotlib`: `toMatplotlibJson`,
+  `toMatplotlibPython`, `toMatplotlibRgbTuples`
+- `@zakkster/lite-chartforge/vendor/lite-charts`: `toLiteChartsColors`,
+  `toLiteChartsOklchColors`, `colorForSeries`
+
+Out-of-gamut stops are clamped in linear-sRGB before sRGB gamma encoding
+as a failsafe. For faithful output, run `compressGamut` from `./repair`
+first to bring stops into the target gamut without mangling L or h.
+
+## Peer dependencies
+
+- `@zakkster/lite-signal` ^1.3.0 — reactive core
+- `@zakkster/lite-ease` ^1.1.0 — curve source. The `curve` param on
+  sequential and diverging ramps takes any `(t: number) => number`, so all
+  30 Penner curves + composition helpers (`mirror`, `chain`, `blend`,
+  `scale`) + `clamp01` + `reverse` are usable out of the box. Tree-shakeable
+  — only the curves you import land in your bundle.
+
+`@zakkster/lite-ease-params` (tunable Back/Elastic/Bounce factories) and
+`@zakkster/lite-cubic-bezier` (CSS-compatible bezier runtime) compose
+without any Chartforge changes if you need them — both return
+`(t) => number` closures.
+
+## Audit reports
+
+All three audit functions return an object shaped roughly:
+- `gamut: { srgb, p3, rec2020, violations }` — fractions in [0, 1] for each
+  target space. Violations flag sRGB out-of-gamut samples with channel info.
+- `cvd: { protanopia, deuteranopia, tritanopia, violations }` — booleans by
+  variant. Retention-ratio semantics: post-CVD adjacent deltaEok must be at
+  least `cvdThreshold` (default 0.5) times pre-CVD.
+- `apca: { adjacent, violations }` — APCA Lc between swatch-adjacent samples
+  (downsampled to 12 for ramps, full count for categorical). Positive = dark
+  on light, negative = light on dark. Violations opt-in via `apcaThreshold`.
+- Sequential + Diverging: `monotonic` with L direction and deltaEok CV.
+  Diverging splits into `monotonic.left` and `monotonic.right`.
+- Categorical: `distinctness` with min/median pairwise deltaEok vs. target.
+
+## Zero-GC contract
+
+- Each reactive ramp owns a stable-identity `Float64Array(3 * steps)` LUT slab.
+  Layout is AoS: `[l0, c0, h0, l1, c1, h1, ...]`.
+- `sample(t, out)` writes into caller-owned `{ l, c, h }` and reads only from
+  the slab. No allocations on the sampling hot path.
+- `at(i, out)` on categorical palettes: same contract.
+- `swatches()` returns a stable-identity 12-slot array whose object contents
+  mutate on recompute; the array reference does not change.
+- The LUT slab is reallocated ONLY when `steps` (or `count`) changes.
+
+## Live-reference caveat for framework consumers
+
+The `lut()`, `colors()`, and `swatches()` accessors all return LIVE references
+into internal storage — the array/slab identity is stable across recomputes,
+only contents mutate. This is a deliberate zero-GC design choice, but it
+interacts badly with shallow-equality reactive frameworks (React, Vue, Solid)
+when the result is stored in framework state directly: cached snapshots will
+mutate out from under the consumer, and re-renders can be silently missed.
+
+Two supported patterns for framework integration:
+- Snapshot: `swatches().map(c => ({ ...c }))` allocates an immutable copy.
+- Reactive read: subscribe via `computed.subscribe(fn)` or read inside an
+  `effect(...)` from `@zakkster/lite-signal` — the signal graph guarantees
+  the reader re-runs on every recompute regardless of reference identity.
+
+## Hue path modes
+
+- `short` (default): hue takes the shorter arc between endpoints.
+- `long`: hue takes the longer arc.
+- `straight`: chroma follows a V-shape dipping to 0 at the midpoint of each
+  arm. Hue still traces the short arc but is visually invisible where c=0.
+
+## Storage convention (advanced)
+
+Hue values in the LUT slab are stored UNWRAPPED (may lie outside `[0, 360)`)
+so that linear interpolation across adjacent entries traces the correct arc
+without wraparound bugs. `sample()`, `swatches()`, `at()`, and the static
+twins normalize hue on output. Direct consumers of `lut()` must normalize.
+
+## What's NOT here yet
+
+- Audit suite (`auditRamp`, `auditDiverging`, `auditCategorical`) — S2.
+- Repair kernels (`linearizeLightness`, `equalizeDeltaE`) — S3.
+- Vendor exports (d3, ECharts, Plotly, Highcharts, matplotlib) — S4.
+- lite-charts integration adapters — S5.
+- APCA annotation and CVD analysis on palettes — S2 (composed via
+  `@zakkster/lite-hueforge`).
+
+## Ecosystem law
+
+Single PascalCase ESM file, zero runtime dependencies (signal is a peer),
+ASCII-only source (U+00D7 and U+00B5 excepted per ecosystem convention),
+node:test only, MIT (c) Zahary Shinikchiev, measure-first before any
+performance claim.

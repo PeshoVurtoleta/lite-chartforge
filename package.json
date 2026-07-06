@@ -1,0 +1,143 @@
+{
+  "name": "@zakkster/lite-chartforge",
+  "version": "1.0.0",
+  "description": "Data-viz palette designer. Perceptually linear, CVD-safe, APCA-annotated sequential, diverging and categorical ramps.",
+  "type": "module",
+  "main": "./Chartforge.js",
+  "module": "./Chartforge.js",
+  "types": "./Chartforge.d.ts",
+  "exports": {
+    ".": {
+      "types": "./Chartforge.d.ts",
+      "node": "./Chartforge.js",
+      "import": "./Chartforge.js",
+      "default": "./Chartforge.js"
+    },
+    "./repair": {
+      "types": "./Repair.d.ts",
+      "node": "./Repair.js",
+      "import": "./Repair.js",
+      "default": "./Repair.js"
+    },
+    "./scale": {
+      "types": "./Scale.d.ts",
+      "node": "./Scale.js",
+      "import": "./Scale.js",
+      "default": "./Scale.js"
+    },
+    "./vendor": {
+      "types": "./Vendor.d.ts",
+      "node": "./Vendor.js",
+      "import": "./Vendor.js",
+      "default": "./Vendor.js"
+    },
+    "./vendor/d3": {
+      "types": "./VendorD3.d.ts",
+      "node": "./VendorD3.js",
+      "import": "./VendorD3.js",
+      "default": "./VendorD3.js"
+    },
+    "./vendor/plotly": {
+      "types": "./VendorPlotly.d.ts",
+      "node": "./VendorPlotly.js",
+      "import": "./VendorPlotly.js",
+      "default": "./VendorPlotly.js"
+    },
+    "./vendor/echarts": {
+      "types": "./VendorECharts.d.ts",
+      "node": "./VendorECharts.js",
+      "import": "./VendorECharts.js",
+      "default": "./VendorECharts.js"
+    },
+    "./vendor/highcharts": {
+      "types": "./VendorHighcharts.d.ts",
+      "node": "./VendorHighcharts.js",
+      "import": "./VendorHighcharts.js",
+      "default": "./VendorHighcharts.js"
+    },
+    "./vendor/matplotlib": {
+      "types": "./VendorMatplotlib.d.ts",
+      "node": "./VendorMatplotlib.js",
+      "import": "./VendorMatplotlib.js",
+      "default": "./VendorMatplotlib.js"
+    },
+    "./vendor/lite-charts": {
+      "types": "./VendorLiteCharts.d.ts",
+      "node": "./VendorLiteCharts.js",
+      "import": "./VendorLiteCharts.js",
+      "default": "./VendorLiteCharts.js"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "Chartforge.js",
+    "Chartforge.d.ts",
+    "Repair.js",
+    "Repair.d.ts",
+    "Scale.js",
+    "Scale.d.ts",
+    "Vendor.js",
+    "Vendor.d.ts",
+    "VendorD3.js",
+    "VendorD3.d.ts",
+    "VendorPlotly.js",
+    "VendorPlotly.d.ts",
+    "VendorECharts.js",
+    "VendorECharts.d.ts",
+    "VendorHighcharts.js",
+    "VendorHighcharts.d.ts",
+    "VendorMatplotlib.js",
+    "VendorMatplotlib.d.ts",
+    "VendorLiteCharts.js",
+    "VendorLiteCharts.d.ts",
+    "CHANGELOG.md",
+    "llms.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test --test-reporter=spec",
+    "test:gc": "node --expose-gc --test --test-reporter=spec"
+  },
+  "peerDependencies": {
+    "@zakkster/lite-signal": "^1.3.0",
+    "@zakkster/lite-ease": "^1.1.0"
+  },
+  "devDependencies": {
+    "@zakkster/lite-ease": "^1.1.0"
+  },
+  "keywords": [
+    "colors",
+    "palette",
+    "data-viz",
+    "visualization",
+    "oklch",
+    "sequential",
+    "diverging",
+    "categorical",
+    "apca",
+    "cvd",
+    "colorblind",
+    "perceptual",
+    "zero-gc",
+    "esm"
+  ],
+  "author": "Zahary Shinikchiev <shinikchiev@yahoo.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/PeshoVurtoleta/lite-chartforge#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PeshoVurtoleta/lite-chartforge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PeshoVurtoleta/lite-chartforge/issues",
+    "email": "shinikchiev@yahoo.com"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/PeshoVurtoleta"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
